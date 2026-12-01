@@ -125,7 +125,8 @@ fun ChatScreenContent(
                     onClick = {
                         onAction(ChatViewModel.ActionIntent.OnSendMessage)
                         keyboardController?.hide()
-                    }
+                    },
+                    enabled = !inputState.isEmpty()
                 ) {
                     Icon(
                         painter = painterResource(R.drawable.ic_send_24),

@@ -58,7 +58,10 @@ class ChatViewModel @Inject constructor(
     fun onAction(action: ActionIntent) {
         when (action) {
             is ActionIntent.OnInputChange -> {
-                _inputState.update { action.messageText }
+                _inputState.update {
+                    action.messageText
+                }
+
             }
 
             is ActionIntent.OnSendMessage -> {
