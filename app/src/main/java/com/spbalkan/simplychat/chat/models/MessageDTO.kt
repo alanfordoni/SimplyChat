@@ -8,5 +8,7 @@ data class MessageDTO(
     val id: String = "",
     val text: String = "",
     val senderId: String= "",
-    val timestamp: Timestamp? = null
+    val timestamp: Timestamp? = null,
+    val deliveredAt: Timestamp? = null,
+    val pushSent: Boolean = false
 )
