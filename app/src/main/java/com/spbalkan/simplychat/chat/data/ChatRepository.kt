@@ -3,6 +3,7 @@ package com.spbalkan.simplychat.chat.data
 import android.util.Log
 import com.google.firebase.Timestamp
 import com.google.firebase.auth.FirebaseAuth
+import com.google.firebase.firestore.DocumentChange
 import com.google.firebase.firestore.FieldValue
 import com.google.firebase.firestore.FirebaseFirestore
 import com.google.firebase.firestore.Query
@@ -13,14 +14,18 @@ import com.spbalkan.simplychat.chat.models.ConversationUser
 import com.spbalkan.simplychat.chat.models.Message
 import com.spbalkan.simplychat.chat.models.MessageDTO
 import com.spbalkan.simplychat.data.DataStoreRepository
+import com.spbalkan.simplychat.di.ApplicationScope
 import com.spbalkan.simplychat.utils.Constants
 import com.spbalkan.simplychat.utils.toDailyTime
 import com.spbalkan.simplychat.utils.toFirebaseTimestamp
+import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.channels.awaitClose
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.callbackFlow
 import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.launch
 import kotlinx.coroutines.tasks.await
+import java.util.concurrent.ConcurrentHashMap
 import javax.inject.Inject
 import javax.inject.Singleton
 import kotlin.collections.map
@@ -31,7 +36,7 @@ interface ChatRepository {
     // find user by username keyword
     suspend fun findUserByKeyword(keyword: String): ChatResult
     suspend fun createNewChat(otherUsername: String, otherUserId: String): ChatResult
-    suspend fun sendMessage(message: String, chatId: String): ChatResult
+    suspend fun sendMessage(message: String, chatId: String, otherUserId: String): ChatResult
     suspend fun hasUnreadMessages(): Boolean
 }
 
@@ -39,7 +44,8 @@ interface ChatRepository {
 class ChatRepositoryImp @Inject constructor(
     private val auth: FirebaseAuth,
     private val firebaseDb: FirebaseFirestore,
-    private val dataStoreRepository: DataStoreRepository
+    private val dataStoreRepository: DataStoreRepository,
+    @ApplicationScope private val coroutineScope: CoroutineScope
 ) : ChatRepository {
     override suspend fun getUserConversations(): ChatResult {
 
@@ -87,9 +93,10 @@ class ChatRepositoryImp @Inject constructor(
     }
 
     override fun listenToMessages(chatId: String): Flow<ChatResult> = callbackFlow {
-        Log.d(TAG, "listenToMessages: ")
+        Log.d(TAG, "listenToMessages: chatID: $chatId")
         val userId = getUserAuthId()
 
+        val ackedIds = ConcurrentHashMap.newKeySet<String>()
         val listenerRegistration = firebaseDb.collection(Constants.DB_CHATS_COLLECTION)
             .document(chatId)
             .collection(Constants.DB_MESSAGES_COLLECTION)
@@ -101,12 +108,30 @@ class ChatRepositoryImp @Inject constructor(
                 }
 
                 if (snapshot != null) {
+                    Log.d(TAG, "listenToMessages: ${snapshot.metadata.isFromCache}")
+                    Log.d(TAG, "listenToMessages: 2, snapshot size: ${snapshot.size()}")
+
+                    snapshot.documentChanges
+                        .filter { it.type == DocumentChange.Type.ADDED }
+                        .forEach { change ->
+                            val doc = change.document
+                            val msgDTO = doc.toObject(MessageDTO::class.java)
+                            val messageId = msgDTO.id.ifBlank { doc.id }
+                            val isForCurrentUser = msgDTO.senderId != userId
+
+                            if (isForCurrentUser && msgDTO.deliveredAt == null && ackedIds.add(messageId)) {
+                                // Launch in your callbackFlow / repository scope (don't block snapshot callback)
+                                ackMessageDelivered(chatId, msgDTO.id, ackedIds)
+                            }
+                        }
+
                     val msgList = snapshot.toObjects(MessageDTO::class.java).map { msgDTO ->
                         Message(
                             id = msgDTO.id,
                             text = msgDTO.text,
                             isReceivedMessage = msgDTO.senderId != userId,
-                            timestamp = msgDTO.timestamp ?: Timestamp.now()
+                            timestamp = msgDTO.timestamp ?: Timestamp.now(),
+                            deliveredAt = msgDTO.deliveredAt
                         )
                     }
                     trySend(ChatResult.ChatMessagesSuccess(msgList))
@@ -116,7 +141,7 @@ class ChatRepositoryImp @Inject constructor(
         awaitClose { listenerRegistration.remove() }
     }
 
-    override suspend fun sendMessage(message: String, chatId: String): ChatResult {
+    override suspend fun sendMessage(message: String, chatId: String, otherUserId: String): ChatResult {
         Log.d(TAG, "sendMessage: chatId: $chatId")
         
         return try {
@@ -131,9 +156,13 @@ class ChatRepositoryImp @Inject constructor(
 
             val messageData = hashMapOf(
                 Constants.DB_SENDER_ID to userId,
+                Constants.DB_RECIPIENT_ID to otherUserId,
                 Constants.DB_TEXT to message,
-                Constants.DB_TIMESTAMP to FieldValue.serverTimestamp()
+                Constants.DB_TIMESTAMP to FieldValue.serverTimestamp(),
+                Constants.DB_DELIVERED_AT to null,
+                Constants.DB_PUSH_SENT to false
             )
+
             val parentUpdateData = hashMapOf(
                 Constants.DB_LAST_UPDATED to FieldValue.serverTimestamp(),
                 Constants.DB_LAST_MESSAGE_TEXT to message,
@@ -255,6 +284,28 @@ class ChatRepositoryImp @Inject constructor(
         } catch (e: Exception) {
             Log.e(TAG, "getUserByUid: error: ${e.message}")
             throw IllegalArgumentException(e.message)
+        }
+    }
+
+    private fun ackMessageDelivered(
+        chatId: String,
+        messageId: String,
+        ackedIds: MutableSet<String>
+    ) {
+        Log.d(TAG, "ackMessageDelivered: chatID: $chatId, msgID: $messageId")
+
+        coroutineScope.launch {
+            try {
+                firebaseDb
+                    .collection(Constants.DB_CHATS_COLLECTION)
+                    .document(chatId)
+                    .collection(Constants.DB_MESSAGES_COLLECTION)
+                    .document(messageId)
+                    .update(Constants.DB_DELIVERED_AT, FieldValue.serverTimestamp())
+            } catch (e: Exception) {
+                Log.e(TAG, "ackMessageDelivered: Exc: ${e.message}")
+                ackedIds.remove(messageId)
+            }
         }
     }
 

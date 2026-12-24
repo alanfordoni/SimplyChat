@@ -49,9 +49,6 @@ import com.spbalkan.simplychat.ui.theme.BlueGrey80
 import com.spbalkan.simplychat.ui.theme.IceBlue80
 import com.spbalkan.simplychat.ui.theme.SimplyChatTheme
 
-// TODO: to add:
-// - dynamic vertical separation between messages of different senders
-
 @Composable
 fun ChatScreen(
     viewModel: ChatViewModel = hiltViewModel(),

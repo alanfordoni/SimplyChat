@@ -69,6 +69,7 @@ class ChatViewModel @Inject constructor(
                     chatRepository.sendMessage(
                         message = _inputState.value,
                         chatId = args.chatId,
+                        otherUserId = args.otherUserId
                     )
                     _inputState.update { "" }
                 }

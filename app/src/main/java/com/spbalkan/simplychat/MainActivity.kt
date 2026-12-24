@@ -92,16 +92,18 @@ fun AppNavHost() {
 
         composable<Screen.ConversationsList> {
             ConversationsListScreen(
-                onChatSelected = { chatId, newChatUsername ->
+                onChatSelected = { chatId, newChatUsername, otherUserId ->
                     navController.navigate(Screen.Chat(
                         chatId = chatId,
-                        otherUsername = newChatUsername
+                        otherUsername = newChatUsername,
+                        otherUserId = otherUserId
                     ))
                 },
-                onStartNewChat = { chatId, newChatUsername ->
+                onStartNewChat = { chatId, newChatUsername, otherUserId ->
                     navController.navigate(Screen.Chat(
                         chatId = chatId,
-                        otherUsername = newChatUsername
+                        otherUsername = newChatUsername,
+                        otherUserId = otherUserId
                     ))
                 },
                 onLogout = {
@@ -136,6 +138,6 @@ sealed interface Screen {
     data object ConversationsList : Screen
 
     @Serializable
-    data class Chat(val chatId: String, val otherUsername: String) : Screen
+    data class Chat(val chatId: String, val otherUsername: String, val otherUserId: String) : Screen
 }
 

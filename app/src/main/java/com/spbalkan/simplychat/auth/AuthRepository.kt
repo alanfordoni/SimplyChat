@@ -2,9 +2,12 @@ package com.spbalkan.simplychat.auth
 
 import android.util.Log
 import com.google.firebase.auth.FirebaseAuth
+import com.google.firebase.firestore.FieldValue
 import com.google.firebase.firestore.FirebaseFirestore
+import com.google.firebase.messaging.FirebaseMessaging
 import com.spbalkan.simplychat.data.DataStoreRepository
 import com.spbalkan.simplychat.utils.Constants
+import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.tasks.await
 import javax.inject.Inject
 import javax.inject.Singleton
@@ -75,6 +78,8 @@ class AuthRepositoryImp @Inject constructor (
             return result.user?.uid?.let { uid ->
                 addUsername(username, uid)
                 saveUsername(username, uid)
+                saveUserFcmToken()
+
                 AuthResult.RegisterSuccess(uid)
             } ?: run {
                 Log.e(TAG, "onRegister: error: user null")
@@ -97,6 +102,7 @@ class AuthRepositoryImp @Inject constructor (
             auth.currentUser?.uid?.let { userId ->
                 saveUsername(uid = userId)
             }
+            saveUserFcmToken()
 
             return AuthResult.LoginSuccess
 
@@ -123,6 +129,20 @@ class AuthRepositoryImp @Inject constructor (
         }
 
         dataStoreRepository.saveUsername(mUsername)
+    }
+
+    private suspend fun saveUserFcmToken() {
+        val username = dataStoreRepository.username.first()
+        username?.let { mUsername ->
+            val token = FirebaseMessaging.getInstance().token.await()
+            firebaseDb.collection(Constants.DB_USERNAMES_COLLECTION)
+                .document(mUsername)
+                .update(
+                    Constants.DB_FCM_TOKEN, token,
+                    Constants.DB_TIMESTAMP, FieldValue.serverTimestamp()
+                )
+                .await()
+        }
     }
 
     companion object {

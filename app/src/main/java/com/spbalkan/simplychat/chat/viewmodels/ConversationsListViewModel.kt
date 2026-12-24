@@ -113,7 +113,7 @@ class ConversationsListViewModel @Inject constructor (
                             isLoading = false
                         )
                     }
-                    _eventChannel.send(ConversationsEvents.EventOpenNewChat(result.chatId, newChatUsername))
+                    _eventChannel.send(ConversationsEvents.EventOpenNewChat(result.chatId, newChatUsername, newChatUid))
                 }
 
                 is ChatResult.Error -> {
@@ -144,6 +144,6 @@ class ConversationsListViewModel @Inject constructor (
     }
 
     sealed interface ConversationsEvents {
-        data class EventOpenNewChat(val chatId: String, val newChatUsername: String) : ConversationsEvents
+        data class EventOpenNewChat(val chatId: String, val newChatUsername: String, val otherUserId: String) : ConversationsEvents
     }
 }

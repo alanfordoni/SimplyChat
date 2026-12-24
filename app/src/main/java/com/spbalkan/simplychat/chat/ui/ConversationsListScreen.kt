@@ -1,7 +1,6 @@
 package com.spbalkan.simplychat.chat.ui
 
 import android.Manifest
-import android.content.Context
 import android.os.Build
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
@@ -37,22 +36,14 @@ import androidx.compose.ui.unit.TextUnitType
 import androidx.compose.ui.unit.dp
 import androidx.hilt.lifecycle.viewmodel.compose.hiltViewModel
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
-import androidx.work.Constraints
-import androidx.work.ExistingPeriodicWorkPolicy
-import androidx.work.NetworkType
-import androidx.work.PeriodicWorkRequestBuilder
-import androidx.work.WorkManager
 import com.spbalkan.simplychat.R
-import com.spbalkan.simplychat.chat.CheckMessagesWorker
 import com.spbalkan.simplychat.chat.viewmodels.ConversationsListViewModel
-import com.spbalkan.simplychat.utils.Constants
-import java.util.concurrent.TimeUnit
 
 @Composable
 fun ConversationsListScreen(
     viewModel: ConversationsListViewModel = hiltViewModel(),
-    onChatSelected: (chatId: String, newChatUsername: String) -> Unit,
-    onStartNewChat: (chatId: String, newChatUsername: String) -> Unit,
+    onChatSelected: (chatId: String, newChatUsername: String, otherUserId: String) -> Unit,
+    onStartNewChat: (chatId: String, newChatUsername: String, otherUserId: String) -> Unit,
     onLogout: () -> Unit
 ) {
     val state by viewModel.state.collectAsStateWithLifecycle()
@@ -62,7 +53,7 @@ fun ConversationsListScreen(
     val permissionLauncher = rememberLauncherForActivityResult(
         contract = ActivityResultContracts.RequestPermission(),
         onResult = { isGranted ->
-            if (isGranted) setupPeriodicMessageCheck(context)
+
         }
     )
 
@@ -83,10 +74,11 @@ fun ConversationsListScreen(
     ConversationsListScreenContent(
         state = state,
         onAction = viewModel::onAction,
-        onOpenSelectedChat = { chatId, newChatUsername ->
+        onOpenSelectedChat = { chatId, newChatUsername, otherUserId ->
             onChatSelected(
                 chatId,
-                newChatUsername
+                newChatUsername,
+                otherUserId
             )
         },
         onLogout = {
@@ -100,30 +92,12 @@ fun ConversationsListScreen(
             if (event is ConversationsListViewModel.ConversationsEvents.EventOpenNewChat) {
                 onStartNewChat(
                     event.chatId,
-                    event.newChatUsername
+                    event.newChatUsername,
+                    event.otherUserId
                 )
             }
         }
     }
-}
-
-private fun setupPeriodicMessageCheck(context: Context) {
-    val constraints = Constraints.Builder()
-        .setRequiredNetworkType(NetworkType.CONNECTED)
-        .build()
-
-    val messageCheckRequest = PeriodicWorkRequestBuilder<CheckMessagesWorker>(
-        repeatInterval = 15,
-        repeatIntervalTimeUnit = TimeUnit.MINUTES
-    )
-        .setConstraints(constraints)
-        .build()
-
-    WorkManager.getInstance(context).enqueueUniquePeriodicWork(
-        Constants.WM_CHECK_MESSAGES,
-        ExistingPeriodicWorkPolicy.CANCEL_AND_REENQUEUE, // Keeps the active schedule across app restarts
-        messageCheckRequest
-    )
 }
 
 @OptIn(ExperimentalMaterial3Api::class)
@@ -131,7 +105,7 @@ private fun setupPeriodicMessageCheck(context: Context) {
 fun ConversationsListScreenContent(
     state: ConversationsListViewModel.ConversationsState,
     onAction:(ConversationsListViewModel.ActionIntent) -> Unit,
-    onOpenSelectedChat: (String, String) -> Unit,
+    onOpenSelectedChat: (String, String, String) -> Unit,
     onLogout: () -> Unit
 ) {
     Scaffold(
@@ -183,7 +157,7 @@ fun ConversationsListScreenContent(
                 ConversationItem(
                     username = conversation.otherUser.username,
                     lastMessage = conversation.lastMessageText,
-                    onClick = { onOpenSelectedChat(conversation.id, conversation.otherUser.username) }
+                    onClick = { onOpenSelectedChat(conversation.id, conversation.otherUser.username, conversation.otherUser.uid) }
                 )
 
                 if (index < state.conversations.lastIndex) {
